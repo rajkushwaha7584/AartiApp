@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Aarti Generator</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        .container { max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ccc; border-radius: 8px; }
+        h1 { text-align: center; }
+        input[type="text"] { width: 100%; padding: 10px; margin: 10px 0; box-sizing: border-box; }
+        button { background-color: #4CAF50; color: white; padding: 10px 15px; border: none; border-radius: 4px; cursor: pointer; }
+        pre { background-color: #f4f4f4; padding: 15px; border-radius: 4px; white-space: pre-wrap; margin-top: 20px; }
+        .error { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🕉️ Gemini Aarti Generator</h1>
+        
+        <form action="/aarti/generate" method="post">
+            <label for="deityName">देवता का नाम (Deity Name):</label>
+            <input type="text" id="deityName" name="deityName" placeholder="जैसे: शिव, राम, गणेश" required>
+            <button type="submit">आरती उत्पन्न करें (Generate Aarti)</button>
+        </form>
+
+        <div th:if="${aartiResult}">
+            <hr>
+            <h2>जनरेटेड आरती (Generated Aarti)</h2>
+            <pre th:if="${aartiResult.startsWith('API_CALL_ERROR_PREFIX:')}" class="error" th:text="${aartiResult}"></pre>
+            <pre th:unless="${aartiResult.startsWith('API_CALL_ERROR_PREFIX:')}" th:text="${aartiResult}"></pre>
+        </div>
+        
+    </div>
+</body>
+</html>

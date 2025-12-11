@@ -1,0 +1,35 @@
+package in.Aarti.controller;
+
+import in.Aarti.dto.AartiRequest;
+import in.Aarti.dto.AartiResponse;
+import in.Aarti.service.GeminiService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/aarti")
+@RequiredArgsConstructor
+public class AartiController {
+
+    private final GeminiService geminiService;
+
+    @PostMapping("/generate")
+    public ResponseEntity<AartiResponse> generateAarti(@Valid @RequestBody AartiRequest request) {
+        try {
+            String aartiText = geminiService.generateAarti(request.getDeityName());
+
+            // If the service returns an error message, handle it gracefully
+            if (aartiText.startsWith("API Request Failed") || aartiText.startsWith("JSON Parse Error") || aartiText.startsWith("No text found")) {
+                return ResponseEntity.status(502).body(new AartiResponse(request.getDeityName(), aartiText));
+            }
+
+            return ResponseEntity.ok(new AartiResponse(request.getDeityName(), aartiText));
+        } catch (Exception e) {
+            // Catch unexpected exceptions
+            String errorMsg = "Unexpected error: " + e.getMessage();
+            return ResponseEntity.status(500).body(new AartiResponse(request.getDeityName(), errorMsg));
+        }
+    }
+}

@@ -1,0 +1,5 @@
+spring.application.name=Aarti
+server.port=2020
+
+openai.api.key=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
+openai.model=gpt-3.5-turbo

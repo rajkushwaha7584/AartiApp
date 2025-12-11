@@ -1,0 +1,22 @@
+package in.Aarti.controller;
+
+import in.Aarti.dto.AartiRequest;
+import in.Aarti.dto.AartiResponse;
+import in.Aarti.service.GeminiService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/aarti")
+@RequiredArgsConstructor
+public class AartiController {
+
+    private final GeminiService geminiService;
+
+    @PostMapping("/generate")
+    public AartiResponse generateAarti(@Valid @RequestBody AartiRequest request) {
+        String aartiText = geminiService.generateAarti(request.getDeityName());
+        return new AartiResponse(request.getDeityName(), aartiText);
+    }
+}

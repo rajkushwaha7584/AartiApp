@@ -1,0 +1,138 @@
+package in.Aarti.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+public class GeminiService {
+
+	// 1. Inject values from application.properties
+	private final String apiKey;
+	private final String model;
+
+	// 2. WebClient is initialized once using the injected Builder
+	private final WebClient webClient;
+
+	// 3. Use constructor injection for all dependencies and values
+	public GeminiService(@Value("${gemini.api.key}") String apiKey, @Value("${gemini.model}") String model,
+			WebClient.Builder webClientBuilder) {
+		this.apiKey = apiKey;
+		this.model = model;
+		// Initialize WebClient with the base URL
+		this.webClient = webClientBuilder.baseUrl("https://generativelanguage.googleapis.com/v1").build();
+	}
+
+	/**
+	 * Generates a Hindi Aarti for the specified deity using the Gemini API.
+	 * * @param deityName The name of the deity for whom the Aarti is requested.
+	 * 
+	 * @return The generated Aarti text or an error message.
+	 */
+	public String generateAarti(String deityName) {
+
+		ObjectMapper mapper = new ObjectMapper();
+
+		String prompt = "एक सुंदर, सही और धार्मिक आरती लिखो: " + deityName + " की आरती। "
+				+ "सभी पंक्तियाँ नई लाइन में और पूरी हों।";
+
+		String escapedPrompt;
+		try {
+			// 1. JSON escaping applied to the prompt (e.g., handles quotes and newlines)
+			escapedPrompt = mapper.writeValueAsString(prompt);
+		} catch (Exception e) {
+			return "JSON Escape Error: " + e.getMessage();
+		}
+
+		// The corrected requestBody construction
+		// This removes the outer quotes from the escapedPrompt so it is correctly
+		// quoted in the JSON.
+		String requestBody = """
+				    ...
+				    "parts": [
+				      {"text": %s}  // %s is now "Shri Ram ki Aarti" (without outer quotes)
+				    ]
+				    ...
+				""".formatted(escapedPrompt.substring(1, escapedPrompt.length() - 1)); // This is the crucial change!
+
+		// 3. API Call and Error Handling (synchronous block() call)
+		String response = webClient.post().uri("/models/" + model + ":generateContent?key=" + apiKey)
+				.contentType(MediaType.APPLICATION_JSON).bodyValue(requestBody).retrieve()
+				// Convert 4xx/5xx API errors into an Exception
+				.onStatus(status -> status.isError(), clientResponse -> clientResponse.bodyToMono(String.class)
+						.flatMap(msg -> Mono.error(
+								new RuntimeException("API Error (" + clientResponse.statusCode() + "): " + msg))))
+				.bodyToMono(String.class)
+				// Catch any exception (API or connection error) and return a clear error
+				// message
+				.onErrorResume(e -> Mono.just("API_CALL_ERROR_PREFIX: " + e.getMessage())).block();
+
+		// 4. Check for and handle the custom error prefix
+		if (response.startsWith("API_CALL_ERROR_PREFIX:")) {
+			return "आरती प्राप्त करने में समस्या! कृपया API Key और मॉडल कॉन्फ़िगरेशन (" + model + ") की जाँच करें: "
+					+ response.substring(22); // Show message after the prefix
+		}
+
+		// 5. Extract the final text from the successful JSON response
+		return extractFullText(response);
+	}
+
+	/**
+	 * Parses the JSON response from the Gemini API to extract the generated text.
+	 * * @param json The raw JSON response string.
+	 * 
+	 * @return The extracted text or a parsing error message.
+	 */
+	private String extractFullText(String json) {
+		try {
+			if (json == null || json.trim().isEmpty()) {
+				return "API Error: Empty response from Gemini API";
+			}
+
+			ObjectMapper mapper = new ObjectMapper();
+			JsonNode root = mapper.readTree(json);
+
+			// Path to the generated text: /candidates/0/content/parts
+			JsonNode parts = root.at("/candidates/0/content/parts");
+			StringBuilder fullText = new StringBuilder();
+
+			if (parts.isArray()) {
+				for (JsonNode part : parts) {
+					if (part.has("text")) {
+						// Append text and a newline for formatting
+						fullText.append(part.get("text").asText()).append("\n");
+					}
+				}
+			} else {
+				// Check if the API returned an error message structure instead
+				if (root.has("error")) {
+					return "API Error: " + root.get("error").get("message").asText();
+				}
+				// Handle cases where no candidates or parts were generated (e.g., safety block)
+				if (!root.at("/candidates/0").isMissingNode()) {
+					JsonNode safetyRatings = root.at("/candidates/0/safetyRatings");
+					if (safetyRatings.isArray()) {
+						return "API Error: Content may have been blocked due to safety settings.";
+					}
+				}
+
+			}
+
+			String result = fullText.toString().trim();
+			// Final check if text was actually extracted
+			if (result.isEmpty()) {
+				return "API Error: The model did not generate any readable text content.";
+			}
+
+			return result;
+
+		} catch (Exception e) {
+			// Catches JsonParseException, etc.
+			return "आरती प्राप्त करने में समस्या! (JSON Parsing Failed):\n" + e.getMessage();
+		}
+	}
+}

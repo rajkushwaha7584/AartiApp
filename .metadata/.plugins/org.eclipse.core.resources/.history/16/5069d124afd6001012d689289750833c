@@ -1,0 +1,41 @@
+package in.Aarti.controller;
+
+import in.Aarti.service.GeminiService;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+@Controller // Use @Controller for returning view names (HTML files)
+public class AartiController {
+
+    private final GeminiService geminiService;
+
+    // Inject the service using constructor injection
+    public AartiController(GeminiService geminiService) {
+        this.geminiService = geminiService;
+    }
+
+    /**
+     * Handles the GET request to the root URL and displays the initial HTML form.
+     * Maps to src/main/resources/templates/aarti-form.html.
+     */
+    @GetMapping("/")
+    public String showForm() {
+        return "aarti-form"; 
+    }
+
+    @PostMapping("/aarti/generate")
+    public String generateAarti(@RequestParam("deityName") String deityName, Model model) {
+        
+        // Call the service to get the generated Aarti or an error message
+        String aarti = geminiService.generateAarti(deityName);
+        
+        // Add the result to the model for display in the HTML
+        model.addAttribute("aartiResult", aarti);
+        
+        // Return the same view to display the output below the form
+        return "aarti-form";
+    }
+}

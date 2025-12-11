@@ -1,0 +1,45 @@
+package in.Aarti.service;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+@RequiredArgsConstructor
+public class GeminiService {
+
+    @Value("${gemini.api.key}")
+    private String apiKey;
+
+    @Value("${gemini.model}")
+    private String model;
+
+    private final WebClient webClient = WebClient.create("https://generativelanguage.googleapis.com/v1beta");
+
+    public String generateAarti(String deityName) {
+        String prompt = "एक सुंदर, सही और धार्मिक आरती लिखो: " + deityName + " की आरती।";
+
+        String result = webClient.post()
+                .uri("/models/" + model + ":generateContent?key=" + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"contents\":[{\"parts\":[{\"text\":\"" + prompt + "\"}]}]}")
+                .retrieve()
+                .bodyToMono(String.class)
+                .onErrorResume(e -> Mono.just("त्रुटि: " + e.getMessage()))
+                .block();
+
+        return extractText(result);
+    }
+
+    private String extractText(String json) {
+        try {
+            int start = json.indexOf("\"text\":\"") + 8;
+            int end = json.indexOf("\"", start);
+            return json.substring(start, end).replace("\\n", "\n");
+        } catch (Exception e) {
+            return "आरती प्राप्त करने में समस्या!";
+        }
+    }
+}

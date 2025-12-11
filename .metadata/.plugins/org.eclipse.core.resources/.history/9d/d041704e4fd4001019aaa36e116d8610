@@ -1,0 +1,65 @@
+package in.Aarti.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+@RequiredArgsConstructor
+public class GeminiService {
+
+    @Value("${gemini.api.key}")
+    private String apiKey;
+
+    @Value("${gemini.model}")
+    private String model;
+
+    private final WebClient webClient = WebClient.create("https://generativelanguage.googleapis.com/v1beta");
+
+    public String generateAarti(String deityName) {
+        String prompt = "भगवान " + deityName + " जी की पूरी और सही धार्मिक आरती लिखो। प्रत्येक पंक्ति नई लाइन में हो।";
+
+        String requestBody = """
+                {
+                  "contents": [
+                    {
+                      "role": "user",
+                      "parts": [
+                        { "text": "%s" }
+                      ]
+                    }
+                  ],
+                  "generationConfig": {
+                    "maxOutputTokens": 1024
+                  }
+                }
+                """.formatted(prompt);
+
+        String result = webClient.post()
+                .uri("/models/" + model + ":generateContent?key=" + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(requestBody)
+                .retrieve()
+                .bodyToMono(String.class)
+                .onErrorResume(e -> Mono.just("त्रुटि: " + e.getMessage()))
+                .block();
+
+        return extractText(result);
+    }
+
+    private String extractText(String json) {
+        try {
+            JsonNode node = new ObjectMapper().readTree(json);
+            return node.at("/candidates/0/content/parts/0/text")
+                    .asText()
+                    .replace("\\n", "\n");
+        } catch (Exception e) {
+            return "आरती प्राप्त करने में समस्या: " + e.getMessage();
+        }
+    }
+}

@@ -1,0 +1,10 @@
+spring.application.name=Aarti
+server.port=2020
+
+#gemini.api.key=AIzaSyBZB-Fg2kMfZz5bqewbeU_PfrlCILgBWRQ
+#gemini.model=gemini-1.5-flash-latest
+#spring.application.name=Aarti
+#server.port=2020
+
+openrouter.api.key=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
+gemini.model=gemini-1.5

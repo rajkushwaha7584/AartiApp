@@ -1,0 +1,124 @@
+package in.Aarti.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+@RequiredArgsConstructor
+public class GeminiService {
+
+    @Value("${gemini.api.key}")
+    private String apiKey;
+
+    @Value("${gemini.model}")
+    private String model;
+
+    // WebClient initialization remains correct
+    private final WebClient webClient = WebClient.builder()
+            .baseUrl("https://generativelanguage.googleapis.com/v1")
+            .build();
+
+    public String generateAarti(String deityName) {
+        
+        // ObjectMapper for JSON escaping and parsing
+        ObjectMapper mapper = new ObjectMapper();
+
+        String prompt = "एक सुंदर, सही और धार्मिक आरती लिखो: " + deityName + " की आरती। "
+                + "सभी पंक्तियाँ नई लाइन में और पूरी हों।";
+
+        String escapedPrompt;
+        try {
+            // 1. JSON एस्केपिंग लागू करें (Ensures no 400 Bad Request from quotes)
+            escapedPrompt = mapper.writeValueAsString(prompt);
+        } catch (Exception e) {
+            return "JSON Escape Error: " + e.getMessage();
+        }
+
+        // 2. requestBody में एस्केप किए गए प्रॉम्प्ट का उपयोग करें (%s के चारों ओर कोट्स न लगाएं)
+        String requestBody = """
+            {
+              "contents": [
+                {
+                  "role": "user",
+                  "parts": [
+                    {"text": %s} 
+                  ]
+                }
+              ],
+              "generationConfig": {
+                "temperature": 0.7,
+                "topK": 40,
+                "topP": 0.95,
+                "maxOutputTokens": 2048
+              }
+            }
+        """.formatted(escapedPrompt);
+
+        // 3. API Call और Error Handling
+        String response = webClient.post()
+                .uri("/models/" + model + ":generateContent?key=" + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(requestBody)
+                .retrieve()
+                // 🛑 API Errors (4xx/5xx) को सीधे Exception में बदलें
+                .onStatus(
+                        status -> status.isError(),
+                        clientResponse -> clientResponse.bodyToMono(String.class)
+                                // Exception मैसेज को और अधिक स्पष्ट बनाएं
+                                .flatMap(msg -> Mono.error(new RuntimeException(
+                                        "API Error (" + clientResponse.statusCode() + "): " + msg)))
+                )
+                .bodyToMono(String.class)
+                // Exception को पकड़कर एक स्पष्ट, नॉन-JSON स्ट्रिंग रिटर्न करें
+                .onErrorResume(e -> Mono.just("API_CALL_ERROR_PREFIX: " + e.getMessage()))
+                .block();
+
+        // 4. एरर और सफलता को अलग-अलग हैंडल करें
+        if (response.startsWith("API_CALL_ERROR_PREFIX:")) {
+             // API Key (401), Model (404), या अन्य कनेक्शन समस्याओं को यहाँ दिखाएं
+            return "आरती प्राप्त करने में समस्या! कृपया API Key और मॉडल कॉन्फ़िगरेशन (gemini-pro) की जाँच करें: " 
+                   + response.substring(22); // Prefix हटाकर मैसेज दिखाएं
+        }
+        
+        return extractFullText(response);
+    }
+
+
+    private String extractFullText(String json) {
+        try {
+            // 🛑 Empty response check
+            if (json == null || json.trim().isEmpty()) {
+                 return "API Error: Empty response from Gemini API";
+            }
+            
+            // ObjectMapper for parsing
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(json);
+
+            JsonNode parts = root.at("/candidates/0/content/parts");
+            StringBuilder fullText = new StringBuilder();
+
+            if (parts.isArray()) {
+                for (JsonNode part : parts) {
+                    if (part.has("text")) {
+                        // Gemini API अक्सर \n (newline) एस्केप कैरेक्टर भेजता है
+                        fullText.append(part.get("text").asText()).append("\n");
+                    }
+                }
+            }
+            
+            // अंतिम आरती टेक्स्ट वापस करें
+            return fullText.toString().trim();
+
+        } catch (Exception e) {
+            // यदि प्रतिक्रिया JSON नहीं है, तो यहाँ पकड़ा जाएगा
+            return "आरती प्राप्त करने में समस्या! (JSON Parsing Failed):\n" + e.getMessage();
+        }
+    }
+}

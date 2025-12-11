@@ -1,0 +1,91 @@
+package in.Aarti.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+import java.util.HashMap;
+import java.util.Map;
+
+@Service
+@RequiredArgsConstructor
+public class GeminiService {
+
+    @Value("${gemini.api.key}")
+    private String apiKey;
+
+    @Value("${gemini.model}")
+    private String model;
+
+    private final WebClient webClient = WebClient.builder()
+            .baseUrl("https://generativelanguage.googleapis.com")
+            .build();
+
+    public String generateAarti(String deityName) {
+        String prompt = "भगवान " + deityName + " जी की संपूर्ण धार्मिक आरती विस्तारपूर्वक लिखो। " +
+                "एक भी लाइन अधूरी नहीं होनी चाहिए। सभी पंक्तियाँ नई लाइन में हों।";
+
+        // Build request as Map for correct JSON structure
+        Map<String, Object> requestMap = new HashMap<>();
+        Map<String, String> textPrompt = new HashMap<>();
+        textPrompt.put("text", prompt);
+        requestMap.put("prompt", textPrompt);
+        requestMap.put("temperature", 0.7);
+        requestMap.put("maxOutputTokens", 2048);
+
+        String response;
+        try {
+            response = webClient.post()
+                    .uri("/v1beta2/models/" + model + ":generateText?key=" + apiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(requestMap)
+                    .retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful(),
+                            clientResponse -> clientResponse.bodyToMono(String.class)
+                                    .flatMap(body -> Mono.error(
+                                            new RuntimeException("API Error: " + clientResponse.statusCode() + " - " + body))))
+                    .bodyToMono(String.class)
+                    .block();
+        } catch (Exception e) {
+            return "API Request Failed: " + e.getMessage();
+        }
+
+        return extractFullText(response);
+    }
+
+    private String extractFullText(String json) {
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(json);
+
+            // Check candidates array first
+            if (root.has("candidates") && root.get("candidates").isArray()) {
+                JsonNode parts = root.at("/candidates/0/content/parts");
+                if (parts.isArray() && parts.size() > 0) {
+                    StringBuilder fullText = new StringBuilder();
+                    for (JsonNode part : parts) {
+                        if (part.has("text")) {
+                            fullText.append(part.get("text").asText()).append("\n");
+                        }
+                    }
+                    return fullText.toString().trim().replace("\\n", "\n");
+                }
+            }
+
+            // Fallback: check for output_text
+            if (root.has("output_text")) {
+                return root.get("output_text").asText();
+            }
+
+            return "No text found in API response.\nFull response:\n" + json;
+
+        } catch (Exception e) {
+            return "JSON Parse Error: " + e.getMessage() + "\nResponse: " + json;
+        }
+    }
+}

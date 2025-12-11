@@ -1,0 +1,82 @@
+package in.Aarti.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+@RequiredArgsConstructor
+public class GeminiService {
+
+    @Value("${gemini.api.key}")
+    private String apiKey;
+
+    @Value("${gemini.model}")
+    private String model;
+
+    private final WebClient webClient = WebClient.create("https://generativelanguage.googleapis.com/v1beta");
+
+    public String generateAarti(String deityName) {
+        String prompt = "भगवान " + deityName + " जी की संपूर्ण धार्मिक आरती विस्तारपूर्वक लिखो। "
+                + "एक भी लाइन अधूरी नहीं होनी चाहिए। सभी पंक्तियाँ नई लाइन में हों।";
+
+        String requestBody = """
+            {
+              "contents": [
+                {
+                  "role": "user",
+                  "parts": [
+                    { "text": "%s" }
+                  ]
+                }
+              ],
+              "generationConfig": {
+                "temperature": 0.7,
+                "topK": 40,
+                "topP": 0.95,
+                "maxOutputTokens": 2048
+              }
+            }
+        """.formatted(prompt);
+
+        String response = webClient.post()
+                .uri("/models/" + model + ":generateContent?key=" + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(requestBody)
+                .retrieve()
+                .bodyToMono(String.class)
+                .onErrorResume(e -> Mono.just("Error: " + e.getMessage()))
+                .block();
+
+        return extractFullText(response);
+    }
+
+    private String extractFullText(String json) {
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(json);
+
+            JsonNode parts = root.at("/candidates/0/content/parts");
+
+            StringBuilder fullText = new StringBuilder();
+
+            if (parts.isArray()) {
+                for (JsonNode part : parts) {
+                    if (part.has("text")) {
+                        fullText.append(part.get("text").asText()).append("\n");
+                    }
+                }
+            }
+
+            return fullText.toString().trim().replace("\\n", "\n");
+
+        } catch (Exception e) {
+            return "JSON Parse Error: " + e.getMessage() + "\nResponse: " + json;
+        }
+    }
+}

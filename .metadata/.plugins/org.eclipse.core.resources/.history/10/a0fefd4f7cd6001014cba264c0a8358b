@@ -1,0 +1,113 @@
+package in.Aarti.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+@Service
+@RequiredArgsConstructor
+public class GeminiService {
+
+    @Value("${gemini.api.key}")
+    private String apiKey;
+
+    // @Value("${gemini.model}") // इसे अब उपयोग नहीं कर रहे हैं, लेकिन रहने दें
+    // private String model;
+
+    private final WebClient webClient = WebClient.builder()
+            .baseUrl("https://generativelanguage.googleapis.com/v1")
+            .build();
+
+    public String generateAarti(String deityName) {
+
+        ObjectMapper mapper = new ObjectMapper(); // JSON एस्केपिंग के लिए
+
+        String prompt = "एक सुंदर, सही और धार्मिक आरती लिखो: " + deityName + " की आरती। "
+                + "सभी पंक्तियाँ पूरी और नई लाइन में हों।";
+
+        String escapedPrompt;
+        try {
+            // JSON एस्केपिंग लागू करें (Bad Request 400 को रोकने के लिए)
+            // यह स्ट्रिंग को डबल कोट्स के साथ एस्केप करके देता है
+            escapedPrompt = mapper.writeValueAsString(prompt);
+        } catch (Exception e) {
+            return "JSON Escape Error: " + e.getMessage();
+        }
+
+        String requestBody = """
+            {
+              "contents": [
+                {
+                  "role": "user",
+                  "parts": [
+                    {"text": %s} 
+                  ]
+                }
+              ],
+              "generationConfig": {
+                "temperature": 0.7,
+                "topK": 40,
+                "topP": 0.95,
+                "maxOutputTokens": 2048
+              }
+            }
+        """.formatted(escapedPrompt); // एस्केप किया गया प्रॉम्प्ट
+
+        String response = webClient.post()
+                // 👇 यहाँ मॉडल का नाम 'gemini-pro' हार्डकोड किया गया है
+                .uri("/models/gemini-pro:generateContent?key=" + apiKey) 
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(requestBody)
+                .retrieve()
+                .onStatus(
+                        status -> status.isError(),
+                        clientResponse -> clientResponse.bodyToMono(String.class)
+                                .flatMap(msg -> Mono.error(new RuntimeException(msg)))
+                )
+                .bodyToMono(String.class)
+                .onErrorResume(e -> Mono.just("ERROR: " + e.getMessage()))
+                .block();
+
+        return extractFullText(response);
+    }
+
+
+    private String extractFullText(String json) {
+        try {
+
+            // 🛑 Prevent crash when API returned null
+            if (json == null) {
+                return "API Error: Empty response from Gemini API";
+            }
+
+            // 🔥 Handle non-JSON (errors, HTML, plain text)
+            if (!json.trim().startsWith("{")) {
+                return "API Error (Non-JSON response):\n" + json;
+            }
+
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(json);
+
+            JsonNode parts = root.at("/candidates/0/content/parts");
+            StringBuilder fullText = new StringBuilder();
+
+            if (parts.isArray()) {
+                for (JsonNode part : parts) {
+                    if (part.has("text")) {
+                        fullText.append(part.get("text").asText()).append("\n");
+                    }
+                }
+            }
+
+            return fullText.toString().trim();
+
+        } catch (Exception e) {
+            return "आरती प्राप्त करने में समस्या!\n" + e.getMessage();
+        }
+    }
+}

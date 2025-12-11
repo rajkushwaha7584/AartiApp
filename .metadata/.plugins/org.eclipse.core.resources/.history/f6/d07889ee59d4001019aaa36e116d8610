@@ -1,0 +1,81 @@
+package in.Aarti.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
+
+import java.util.HashMap;
+import java.util.Map;
+
+@Service
+@RequiredArgsConstructor
+public class GeminiService {
+
+    @Value("${gemini.api.key}")
+    private String apiKey;
+
+    @Value("${gemini.model}")
+    private String model;
+
+    private final WebClient webClient = WebClient.builder()
+            .baseUrl("https://openrouter.ai/v1/completions")
+            .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+            .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + "${gemini.api.key}")
+            .build();
+
+    public String generateAarti(String deityName) {
+        String prompt = "भगवान " + deityName + " जी की संपूर्ण धार्मिक आरती विस्तारपूर्वक लिखो। "
+                + "एक भी लाइन अधूरी नहीं होनी चाहिए। सभी पंक्तियाँ नई लाइन में हों।";
+
+        // Prepare OpenRouter request payload
+        Map<String, Object> requestMap = new HashMap<>();
+        requestMap.put("model", model);
+        requestMap.put("messages", new Object[]{
+                Map.of("role", "user", "content", prompt)
+        });
+        requestMap.put("max_output_tokens", 2048);
+        requestMap.put("temperature", 0.7);
+
+        String response;
+        try {
+            response = webClient.post()
+                    .bodyValue(requestMap)
+                    .retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful(),
+                            clientResponse -> clientResponse.bodyToMono(String.class)
+                                    .flatMap(body -> Mono.error(
+                                            new RuntimeException("API Error: " + clientResponse.statusCode() + " - " + body))))
+                    .bodyToMono(String.class)
+                    .block();
+        } catch (Exception e) {
+            return "API Request Failed: " + e.getMessage();
+        }
+
+        return extractFullText(response);
+    }
+
+    private String extractFullText(String json) {
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(json);
+
+            // OpenRouter returns 'completion' in choices -> message -> content
+            JsonNode contentNode = root.at("/choices/0/message/content");
+
+            if (!contentNode.isMissingNode()) {
+                return contentNode.asText();
+            }
+
+            return "No text found in API response.\nFull response:\n" + json;
+
+        } catch (Exception e) {
+            return "JSON Parse Error: " + e.getMessage() + "\nResponse: " + json;
+        }
+    }
+}

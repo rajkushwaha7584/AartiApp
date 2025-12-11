@@ -1,0 +1,6 @@
+spring.application.name=Aarti
+server.port=2020
+
+gemini.api.key=AIzaSyBZB-Fg2kMfZz5bqewbeU_PfrlCILgBWRQ
+gemini.model=gemini-pro
+
